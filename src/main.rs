@@ -7,6 +7,8 @@ use std::env;
 use std::fs::{self, OpenOptions};
 use std::io::{self, BufWriter, Write};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
+use std::thread;
 use std::time::{SystemTime, UNIX_EPOCH};
 use xcap::image::{ImageFormat, RgbaImage};
 use xcap::Monitor;
@@ -39,38 +41,54 @@ fn main() -> io::Result<()> {
         .register(hotkey)
         .map_err(|e| io::Error::other(format!("Failed to register hotkey: {e}")))?;
 
-    // Keep the manager alive for the entire event loop.
-    run_event_loop(&screens_dir, hotkey)
+    // The hotkey manager stays on this thread until the scope ends.
+    thread::scope(|scope| {
+        let (sender, receiver) = mpsc::sync_channel::<()>(1);
+
+        thread::Builder::new()
+            .name("screenshot-worker".into())
+            .spawn_scoped(scope, move || {
+                for () in receiver {
+                    if let Err(err) = capture_all_monitors(&screens_dir) {
+                        eprintln!("Screenshot failed: {err}");
+                    }
+                }
+            })?;
+
+        let result = run_event_loop(&sender, hotkey);
+        // Close the queue before the scope joins the worker, even on error.
+        drop(sender);
+        result
+    })
 }
 
 // Windows requires a native message loop on the thread
 // where GlobalHotKeyManager was created.
 #[cfg(target_os = "windows")]
-fn run_event_loop(screens_dir: &Path, hotkey: HotKey) -> io::Result<()> {
+fn run_event_loop(sender: &SyncSender<()>, hotkey: HotKey) -> io::Result<()> {
     let receiver = GlobalHotKeyEvent::receiver();
 
-    // SAFETY: MSG is a plain Win32 structure, and these functions
-    // are called on the thread that owns the hotkey manager.
-    unsafe {
-        let mut msg: MSG = std::mem::zeroed();
+    // SAFETY: MSG is a plain Win32 structure that can be zero-initialized.
+    let mut msg: MSG = unsafe { std::mem::zeroed() };
 
-        loop {
-            let ret = GetMessageW(&raw mut msg, null_mut(), 0, 0);
+    loop {
+        // SAFETY: msg is a valid, writable MSG structure.
+        let ret = unsafe { GetMessageW(&raw mut msg, null_mut(), 0, 0) };
 
-            if ret == -1 {
-                return Err(io::Error::last_os_error());
-            }
+        match ret {
+            -1 => return Err(io::Error::last_os_error()),
+            0 => break,
+            _ => {}
+        }
 
-            if ret == 0 {
-                break;
-            }
-
+        // SAFETY: GetMessageW successfully initialized msg.
+        unsafe {
             TranslateMessage(&raw const msg);
             DispatchMessageW(&raw const msg);
+        }
 
-            while let Ok(event) = receiver.try_recv() {
-                handle_hotkey_event(event, hotkey, screens_dir);
-            }
+        while let Ok(event) = receiver.try_recv() {
+            handle_hotkey_event(event, hotkey, sender)?;
         }
     }
 
@@ -79,7 +97,7 @@ fn run_event_loop(screens_dir: &Path, hotkey: HotKey) -> io::Result<()> {
 
 // Linux X11 receives hotkey events through a channel.
 #[cfg(target_os = "linux")]
-fn run_event_loop(screens_dir: &Path, hotkey: HotKey) -> io::Result<()> {
+fn run_event_loop(sender: &SyncSender<()>, hotkey: HotKey) -> io::Result<()> {
     let receiver = GlobalHotKeyEvent::receiver();
 
     loop {
@@ -87,23 +105,28 @@ fn run_event_loop(screens_dir: &Path, hotkey: HotKey) -> io::Result<()> {
             .recv()
             .map_err(|e| io::Error::other(format!("Failed to receive hotkey event: {e}")))?;
 
-        handle_hotkey_event(event, hotkey, screens_dir);
+        handle_hotkey_event(event, hotkey, sender)?;
     }
 }
 
 // Carbon hotkey events require a native event loop on the main thread.
 #[cfg(target_os = "macos")]
-fn run_event_loop(screens_dir: &Path, hotkey: HotKey) -> io::Result<()> {
+fn run_event_loop(sender: &SyncSender<()>, hotkey: HotKey) -> io::Result<()> {
+    const NO_ERR: i32 = 0;
+    const EVENT_LOOP_TIMED_OUT_ERR: i32 = -9875;
+    const EVENT_LOOP_QUIT_ERR: i32 = -9876;
+    const EVENT_LOOP_TIMEOUT: f64 = 0.1;
+
     let receiver = GlobalHotKeyEvent::receiver();
 
     loop {
         // SAFETY: RunCurrentEventLoop is invoked on the main thread,
         // where GlobalHotKeyManager was initialized.
-        let status = unsafe { RunCurrentEventLoop(0.1) };
+        let status = unsafe { RunCurrentEventLoop(EVENT_LOOP_TIMEOUT) };
 
         match status {
-            0 | -9875 => {} // Success or event loop timeout.
-            -9876 => break, // Event loop was asked to quit.
+            NO_ERR | EVENT_LOOP_TIMED_OUT_ERR => {}
+            EVENT_LOOP_QUIT_ERR => break,
             _ => {
                 return Err(io::Error::other(format!(
                     "RunCurrentEventLoop failed: OSStatus {status}"
@@ -112,19 +135,32 @@ fn run_event_loop(screens_dir: &Path, hotkey: HotKey) -> io::Result<()> {
         }
 
         while let Ok(event) = receiver.try_recv() {
-            handle_hotkey_event(event, hotkey, screens_dir);
+            handle_hotkey_event(event, hotkey, sender)?;
         }
     }
 
     Ok(())
 }
 
-// Screenshot errors are recoverable and must not stop the event loop.
-fn handle_hotkey_event(event: GlobalHotKeyEvent, hotkey: HotKey, screens_dir: &Path) {
+fn handle_hotkey_event(
+    event: GlobalHotKeyEvent,
+    hotkey: HotKey,
+    sender: &SyncSender<()>,
+) -> io::Result<()> {
     if is_matching_press(event, hotkey) {
-        if let Err(err) = capture_all_monitors(screens_dir) {
-            eprintln!("Screenshot failed: {err}");
-        }
+        request_capture(sender)?;
+    }
+    Ok(())
+}
+
+fn request_capture(sender: &SyncSender<()>) -> io::Result<()> {
+    match sender.try_send(()) {
+        // Keep at most one pending request while the worker is busy.
+        Ok(()) | Err(TrySendError::Full(())) => Ok(()),
+        Err(TrySendError::Disconnected(())) => Err(io::Error::new(
+            io::ErrorKind::BrokenPipe,
+            "Screenshot worker disconnected",
+        )),
     }
 }
 
@@ -146,11 +182,15 @@ fn screenshot_hotkey() -> HotKey {
 /// Resolves the screenshots directory relative to the working directory,
 /// unless an absolute path is supplied as the first CLI argument.
 fn resolve_screens_dir() -> io::Result<PathBuf> {
-    let arg_dir = env::args().nth(1);
-    let base = env::current_dir()?;
-    let dir = arg_dir.unwrap_or_else(|| TARGET_DIR.to_string());
+    let dir = env::args_os()
+        .nth(1)
+        .map_or_else(|| PathBuf::from(TARGET_DIR), PathBuf::from);
 
-    Ok(base.join(dir))
+    if dir.is_absolute() {
+        Ok(dir)
+    } else {
+        Ok(env::current_dir()?.join(dir))
+    }
 }
 
 fn ensure_dir_exists(dir: &Path) -> io::Result<()> {
@@ -181,24 +221,22 @@ fn capture_all_monitors(screens_dir: &Path) -> io::Result<()> {
     let mut errors = Vec::new();
 
     for (idx, monitor) in monitors.into_iter().enumerate() {
-        let monitor_name = monitor
-            .name()
-            .ok()
-            .map(|name| name.trim().to_string())
-            .filter(|name| !name.is_empty())
-            .unwrap_or_else(|| format!("monitor{idx}"));
+        let monitor_name = monitor.name().unwrap_or_default();
 
-        let normalized_name = normalized(&monitor_name);
-        let safe_name = if normalized_name.is_empty() {
-            format!("monitor{idx}")
-        } else {
-            normalized_name
+        let safe_name = {
+            let name = normalized(&monitor_name);
+
+            if name.is_empty() {
+                format!("monitor{idx}")
+            } else {
+                name
+            }
         };
 
         let image = match monitor.capture_image() {
             Ok(image) => image,
             Err(err) => {
-                errors.push(format!("Monitor #{idx} ({monitor_name}): {err}"));
+                errors.push(format!("Monitor #{idx} ({safe_name}): {err}"));
                 continue;
             }
         };
@@ -206,7 +244,7 @@ fn capture_all_monitors(screens_dir: &Path) -> io::Result<()> {
         let filename_stem = format!("{timestamp}-{idx}-{safe_name}");
 
         if let Err(err) = save_png_unique(&image, screens_dir, &filename_stem) {
-            errors.push(format!("Monitor #{idx} ({monitor_name}): {err}"));
+            errors.push(format!("Monitor #{idx} ({safe_name}): {err}"));
         }
     }
 
@@ -297,22 +335,56 @@ fn filename_timestamp() -> io::Result<String> {
 
 /// Converts a monitor name to a filesystem-friendly string.
 fn normalized(s: &str) -> String {
-    let mut out = String::new();
-    let mut previous_underscore = false;
+    let mut out = String::with_capacity(s.len());
 
     for c in s.chars() {
-        let safe = match c {
-            'a'..='z' | 'A'..='Z' | '0'..='9' | '-' | '_' => c,
-            _ => '_',
-        };
-
-        if safe == '_' && previous_underscore {
-            continue;
+        if c.is_ascii_alphanumeric() || c == '-' {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('_') {
+            out.push('_');
         }
-
-        previous_underscore = safe == '_';
-        out.push(safe);
     }
 
-    out.trim_matches('_').to_string()
+    if out.ends_with('_') {
+        out.pop();
+    }
+
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::mpsc::TryRecvError;
+
+    #[test]
+    fn only_one_request_can_wait() {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        request_capture(&sender).unwrap();
+        request_capture(&sender).unwrap();
+        assert_eq!(receiver.try_recv(), Ok(()));
+        assert_eq!(receiver.try_recv(), Err(TryRecvError::Empty));
+
+        request_capture(&sender).unwrap();
+        drop(sender);
+        assert_eq!(receiver.try_recv(), Ok(()));
+        assert_eq!(receiver.try_recv(), Err(TryRecvError::Disconnected));
+    }
+
+    #[test]
+    fn worker_disconnect_is_reported() {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        drop(receiver);
+        assert_eq!(
+            request_capture(&sender).unwrap_err().kind(),
+            io::ErrorKind::BrokenPipe
+        );
+    }
+
+    #[test]
+    fn monitor_names_are_filename_safe() {
+        assert_eq!(normalized(r"\\.\DISPLAY1"), "DISPLAY1");
+        assert_eq!(normalized("  LG___Ultra Gear-2  "), "LG_Ultra_Gear-2");
+        assert_eq!(normalized("Монитор"), "");
+    }
 }

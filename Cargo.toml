@@ -1,20 +1,20 @@
 [package]
 name = "kruk_screenshots"
-version = "0.8.1"
+version = "1.0.0"
 edition = "2021"
 
 [dependencies]
-global-hotkey = "0.10.0"
+global-hotkey = "0.11.0"
 xcap = { version = "0.11.0", features = ["wgc"] }
 
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61.2", features = [
+windows-sys = { version = "0.101.0", features = [
     "Win32_UI_WindowsAndMessaging",
 ] }
 
 [profile.release]
 lto = true
-opt-level = "z"
+opt-level = 3
 panic = "abort"
 strip = "symbols"
 codegen-units = 1

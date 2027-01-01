@@ -14,7 +14,7 @@ Prebuilt binaries are available for:
 
 ## Usage
 
-Download the appropriate archive from GitHub Releases, extract it, and run the executable.
+Download the appropriate archive from [GitHub Releases](/releases), extract it, and run the executable.
 
 Press the screenshot hotkey:
 
