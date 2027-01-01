@@ -1,69 +1,163 @@
-# Screenshot capturer
+# Kruk Screenshots
 
-A lightweight, cross-platform screenshot utility written in Rust. Run it, press a hotkey, and get PNG screenshots of all detected monitors.
+A lightweight, cross-platform screenshot utility for Windows, macOS, and Linux, written in Rust.
 
-## Supported platforms
+Press a single keyboard shortcut to capture all your monitors and automatically save each screenshot as a separate PNG file.
 
-Prebuilt binaries are available for:
+No installation, no accounts, no cloud services. Your screenshots stay on your machine.
 
-- **Windows:** x64, x86, ARM64
-- **macOS:** Intel, Apple Silicon, universal binary
-- **Linux:** x64, ARM64
+[**Download the latest release**](https://github.com/bodrovis-learning/kruk_screenshots/releases/latest)
 
-> **Note:** Global hotkeys on Linux currently require X11. Wayland is not supported by the current hotkey implementation.
+## Features
 
-## Usage
+- Capture all connected monitors with a single hotkey.
+- Save each monitor as a separate lossless PNG image.
+- Automatically generate unique, timestamped filenames.
+- Choose where your screenshots are saved.
+- Capture and save screenshots in a background worker.
+- Keep existing screenshots safe from accidental overwrites.
+- Run a standalone executable without an installer.
+- Work entirely offline.
 
-Download the appropriate archive from [GitHub Releases](/releases), extract it, and run the executable.
+## Downloads
 
-Press the screenshot hotkey:
+Prebuilt binaries are available on the [GitHub Releases](https://github.com/bodrovis-learning/kruk_screenshots/releases) page.
 
-| Platform | Hotkey |
-|---|---|
-| Windows | `Ctrl+PrintScreen` |
-| Linux | `Ctrl+PrintScreen` |
-| macOS | `Cmd+Shift+S` |
+| Operating system | Architectures |
+| --- | --- |
+| Windows | x64, x86, ARM64 |
+| macOS | Intel, Apple Silicon, Universal |
+| Linux | x64, ARM64 |
 
-Screenshots are saved as PNG files in the `screens` directory, created automatically in the current working directory. Each monitor gets its own screenshot with a timestamp in the filename. Existing screenshots are never overwritten.
+> [!NOTE]
+> Global keyboard shortcuts on Linux currently require X11. Wayland is not supported.
 
-You can also specify a custom output directory as the first command-line argument:
+## Getting started
 
-```bash
-kruk_screenshots /path/to/screenshots
+1. Download the archive for your operating system and architecture.
+2. Extract its contents.
+3. Run the executable.
+4. Press the screenshot hotkey.
+
+| Platform | Keyboard shortcut |
+| --- | --- |
+| Windows | <kbd>Ctrl</kbd> + <kbd>Print Screen</kbd> |
+| Linux | <kbd>Ctrl</kbd> + <kbd>Print Screen</kbd> |
+| macOS | <kbd>⌘</kbd> + <kbd>Shift</kbd> + <kbd>S</kbd> |
+
+Keep the application running for as long as you need it.
+
+On macOS, you may need to grant Screen Recording permission before capturing screenshots.
+
+## Where are my screenshots saved?
+
+By default, Kruk Screenshots automatically creates a `screens` directory in the current working directory.
+
+For example, if you have two monitors, a single keypress might produce the following files:
+
+```text
+screens/
+├── 1767225600-123-0-DISPLAY1.png
+└── 1767225600-123-1-DISPLAY2.png
 ```
 
-Keep the application running to capture additional screenshots. On macOS, you may need to grant Screen Recording permission.
+Each filename includes a timestamp, monitor index, and monitor name.
+
+If a filename already exists, an additional numeric suffix is appended automatically.
+
+### Choosing a custom directory
+
+Pass an absolute or relative directory path as the first command-line argument.
+
+**Windows (PowerShell)**
+
+```powershell
+.\kruk_screenshots.exe "D:\Screenshots"
+```
+
+**macOS and Linux**
+
+```bash
+./kruk_screenshots ~/Pictures/Screenshots
+```
+
+The directory is created automatically if it doesn't exist.
+
+## Frequently asked questions
+
+### Can I capture multiple monitors?
+
+Yes. Kruk Screenshots captures every detected monitor and saves each image separately.
+
+### Does it upload my screenshots anywhere?
+
+No. Screenshots are saved locally. The application doesn't require an internet connection or communicate with a remote service.
+
+### Does it take screenshots automatically?
+
+No. Screenshots are only taken when you press the configured keyboard shortcut.
+
+### What happens if I press the hotkey repeatedly?
+
+The application processes one capture at a time and keeps up to one additional request queued. Further requests are ignored while the queue is full.
+
+### How do I stop the application?
+
+Press `Ctrl+C` in the terminal where you started it, or terminate the process using your operating system's task manager.
+
+### Can I use it to capture fullscreen games?
+
+Support depends on the operating system, game, and rendering mode.
+
+For Windows, you might also want to try [Kruk Shot](https://github.com/bodrovis-learning/kruk-shot), a dedicated screenshot utility written in Go that uses the DXGI Desktop Duplication API.
 
 ## Building from source
 
-Install Rust and Cargo, then run:
+Install [Rust and Cargo](https://rustup.rs/), then clone the repository.
 
 ```bash
+git clone https://github.com/bodrovis-learning/kruk_screenshots.git
+cd kruk_screenshots
 cargo build --release --locked
 ```
 
-The executable will be available in `target/release/` (with an `.exe` extension on Windows).
+The compiled executable will be available in `target/release/`.
+
+Depending on your operating system, you may need additional system libraries required by [xcap](https://github.com/nashaofu/xcap).
+
+### Running tests
+
+```bash
+cargo test --locked
+```
+
+### Code quality
+
+```bash
+cargo fmt --check
+cargo clippy --all-targets --locked -- -D warnings
+```
 
 ### Dependencies
 
-- [global-hotkey](https://github.com/tauri-apps/global-hotkey) — global keyboard shortcuts
-- [xcap](https://github.com/nashaofu/xcap) — screen capture
-- [windows-sys](https://crates.io/crates/windows-sys) — Windows APIs
+- [global-hotkey](https://github.com/tauri-apps/global-hotkey) — global keyboard shortcuts.
+- [xcap](https://github.com/nashaofu/xcap) — cross-platform screen capture.
+- [windows-sys](https://crates.io/crates/windows-sys) — native Windows APIs.
 
 ## How it was made
 
-**[Watch the tutorial on YouTube](https://youtu.be/gva5UYcHVWM)** (in Russian).
+Curious about how to build a screenshot utility in Rust?
 
-## Windows alternative
+[Watch the original tutorial on YouTube](https://youtu.be/gva5UYcHVWM) (in Russian).
 
-Looking for a dedicated Windows screenshot utility? Check out [Kruk Shot](https://github.com/bodrovis-learning/kruk-shot), written in Go and using DXGI Desktop Duplication for capturing desktop applications and fullscreen games.
+## Contributing
 
-## Building
+Bug reports, feature requests, and pull requests are welcome.
 
-```
-cargo build --release
-```
+If you encounter a problem, please [open an issue](https://github.com/bodrovis-learning/kruk_screenshots/issues) and include your operating system, architecture, application version, and any relevant error messages.
 
 ## License
 
-(c) [Ilya Krukowski](http://bodrovis.tech/), licensed under the [beer-ware license](https://fedoraproject.org/wiki/Licensing/Beerware).
+Copyright © [Ilya Krukowski](https://bodrovis.tech/).
+
+Released under the [Beerware License](https://fedoraproject.org/wiki/Licensing/Beerware).
