@@ -4,7 +4,7 @@ version = "0.8.1"
 edition = "2021"
 
 [dependencies]
-global-hotkey = "0.10.0"
+global-hotkey = "0.11.0"
 xcap = { version = "0.9.10", features = ["wgc"] }
 
 [target.'cfg(windows)'.dependencies]
