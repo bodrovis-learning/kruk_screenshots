@@ -1,5 +1,10 @@
 # Kruk Screenshots
 
+![GitHub Release](https://img.shields.io/github/v/release/bodrovis-learning/kruk_screenshots)
+![GitHub Downloads](https://img.shields.io/github/downloads/bodrovis-learning/kruk_screenshots/total)
+![GitHub Stars](https://img.shields.io/github/stars/bodrovis-learning/kruk_screenshots)
+![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)
+
 A lightweight, cross-platform screenshot utility for Windows, macOS, and Linux, written in Rust.
 
 Press a single keyboard shortcut to capture all your monitors and automatically save each screenshot as a separate PNG file.
