@@ -112,7 +112,7 @@ Press `Ctrl+C` in the terminal where you started it, or terminate the process us
 
 ### Can I use it to capture fullscreen games?
 
-Support depends on the operating system, game, and rendering mode.
+In general — yes but support depends on the operating system, game, and rendering mode.
 
 For Windows, you might also want to try [Kruk Shot](https://github.com/bodrovis-learning/kruk-shot), a dedicated screenshot utility written in Go that uses the DXGI Desktop Duplication API.
 
@@ -129,12 +129,6 @@ cargo build --release --locked
 The compiled executable will be available in `target/release/`.
 
 Depending on your operating system, you may need additional system libraries required by [xcap](https://github.com/nashaofu/xcap).
-
-### Running tests
-
-```bash
-cargo test --locked
-```
 
 ### Code quality
 
