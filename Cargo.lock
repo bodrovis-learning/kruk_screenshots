@@ -617,7 +617,7 @@ dependencies = [
 
 [[package]]
 name = "kruk_screenshots"
-version = "1.0.0"
+version = "1.0.2"
 dependencies = [
  "global-hotkey",
  "windows-sys 0.101.0",
